@@ -1,0 +1,6 @@
+[build]
+builder = "NIXPACKS"  # Eski, ishonchli builder
+watchPatterns = ["**/*.py"]
+
+[deploy]
+startCommand = "Main.py"  # Bot faylingiz nomini yozing

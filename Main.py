@@ -1,336 +1,218 @@
+import os
 import logging
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes, CallbackQueryHandler
-from deep_translator import GoogleTranslator
+from telethon import TelegramClient, events
+import yt_dlp
+import instaloader
+import asyncio
+from typing import Optional
+import tempfile
+import shutil
+from dotenv import load_dotenv
+
+# .env faylidan ma'lumotlarni o'qish
+load_dotenv()
 
 # Logging sozlamalari
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     level=logging.INFO
 )
+logger = logging.getLogger(__name__)
 
-# Bot tokeni (https://t.me/BotFather dan oling)
-TOKEN = "8220748846:AAG3_ISv77aHap-qyuUZccMlCLG4CsKxGKc"
+# MA'LUMOTLAR (o'zingizni ma'lumotlaringizni yozing!)
+API_ID = os.getenv('API_ID', 27242530)  # O'z API_ID ingizni yozing
+API_HASH = os.getenv('API_HASH', '5e55e27ecafc045e82951f99b98f3798')  # O'z API_HASH ingizni yozing
+SESSION_NAME = 'video_downloader_bot'
 
-# Foydalanuvchi vaqtinchalik xabarlarini saqlash
-user_texts = {}
-
-# Mavjud tillar (bayroqlar bilan)
-LANGUAGES_WITH_FLAGS = {
-    'uz': '🇺🇿 O\'zbekcha',
-    'en': '🇬🇧 Inglizcha',
-    'ru': '🇷🇺 Ruscha',
-    'ar': '🇸🇦 Arabcha',
-    'tr': '🇹🇷 Turkcha',
-    'de': '🇩🇪 Nemischa',
-    'fr': '🇫🇷 Fransuzcha',
-    'es': '🇪🇸 Ispancha',
-    'it': '🇮🇹 Italyancha',
-    'pt': '🇵🇹 Portugalcha',
-    'nl': '🇳🇱 Gollandcha',
-    'pl': '🇵🇱 Polyakcha',
-    'ja': '🇯🇵 Yaponcha',
-    'ko': '🇰🇷 Koreyscha',
-    'zh-cn': '🇨🇳 Xitoycha',
-    'hi': '🇮🇳 Hindcha',
-    'id': '🇮🇩 Indonezcha',
-    'ms': '🇲🇾 Malaycha',
-    'fa': '🇮🇷 Forscha',
-    'ur': '🇵🇷 Urducha',
-    'sw': '🇰🇪 Suaxilicha',
-    'vi': '🇻🇳 Vyetnamcha',
-    'th': '🇹🇭 Taycha',
-    'el': '🇬🇷 Yunoncha',
-    'he': '🇮🇱 Ibroniycha',
-    'la': '🏛️ Lotincha',
-    'cy': '🏴 Welshcha',
-    'ga': '🇮🇪 Irlandcha',
-    'is': '🇮🇸 Islandcha',
-    'no': '🇳🇴 Norvegcha',
-    'sv': '🇸🇪 Shvedcha',
-    'fi': '🇫🇮 Fincha',
-    'da': '🇩🇰 Dancha',
-    'cs': '🇨🇿 Chexcha',
-    'sk': '🇸🇰 Slovakcha',
-    'hu': '🇭🇺 Vengrcha',
-    'ro': '🇷🇴 Rumincha',
-    'bg': '🇧🇬 Bolgarcha',
-    'sr': '🇷🇸 Serbcha',
-    'hr': '🇭🇷 Xorvatcha',
-    'sq': '🇦🇱 Albancha',
-    'mk': '🇲🇰 Makedoncha',
-    'lt': '🇱🇹 Litvacha',
-    'lv': '🇱🇻 Latishcha',
-    'et': '🇪🇪 Estoncha',
-    'uk': '🇺🇦 Ukraincha',
-    'be': '🇧🇾 Beloruscha',
-    'ka': '🇬🇪 Gruzincha',
-    'hy': '🇦🇲 Armancha',
-    'az': '🇦🇿 Ozarbayjoncha',
-    'kk': '🇰🇿 Qozoqcha',
-    'ky': '🇰🇬 Qirgizcha',
-    'tg': '🇹🇯 Tojikcha',
-'tk': '🇹🇲 Turkmancha',
-'mn': '🇲🇳 Mongulcha',
-'ne': '🇳🇵 Nepolcha',
-'si': '🇱🇰 Singalcha',
-'am': '🇪🇹 Amxarcha',
-'my': '🇲🇲 Birmancha',
-'km': '🇰🇭 Kxmercha',
-'lo': '🇱🇦 Laoscha',
-'ta': '🇮🇳 Tamilcha',
-'te': '🇮🇳 Telugucha',
-'ml': '🇮🇳 Malayalamcha',
-'kn': '🇮🇳 Kannadacha',
-'mr': '🇮🇳 Maratxicha',
-'gu': '🇮🇳 Gujaratcha',
-'pa': '🇮🇳 Panjobcha',
-'bn': '🇧🇩 Bengalcha',
-'tl': '🇵🇭 Tagalcha',
-'jv': '🇮🇩 Yavancha',
-'su': '🇮🇩 Sundancha',
-'ceb': '🇵🇭 Sebuancha',
-'mg': '🇲🇬 Malagasicha',
-'ny': '🇲🇼 Chewacha',
-'sn': '🇿🇼 Shonacha',
-'st': '🇱🇸 Sesotocha',
-'tn': '🇧🇦 Tsvanscha',
-'xh': '🇿🇦 Kosacha',
-'zu': '🇿🇦 Zulucha',
-'yo': '🇳🇬 Yorubacha',
-'ig': '🇳🇬 Igbocha',
-'ha': '🇳🇬 Hausacha',
-'so': '🇸🇴 Somalicha',
-'am': '🇪🇹 Amxarcha',
-'ti': '🇪🇷 Tigraycha',
-'rw': '🇷🇼 Kinyarwandacha',
-'rn': '🇧🇮 Kirundicha',
-'lg': '🇺🇦 Lugandacha',
-'ln': '🇨🇩 Lingalacha',
-'ny': '🇲🇼 Chewacha',
-}
-
-# /start komandasi
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    welcome_text = (
-        f"🌐 **Assalomu alaykum, {user.first_name}!**\n\n"
-        f"✅ Men **tarjimon bot**man.\n\n"
-        f"📝 **Qanday ishlaydi:**\n"
-        f"1️⃣ Menga istalgan matn yuboring\n"
-        f"2️⃣ Qaysi tilga tarjima qilishni tanlang\n"
-        f"3️⃣ Men matningizni tanlangan tilga o'giraman\n\n"
-        f"⚡️ **Tezkor tarjima:**\n"
-        f"Dastur orqali to'g'ridan-to'g'ri tilni tanlang!\n\n"
-        f"🎯 **Hoziroq matn yuboring!**"
-    )
-    await update.message.reply_text(welcome_text, parse_mode='Markdown')
+# Yuklab olish papkasi (vaqtinchalik)
+DOWNLOAD_PATH = os.path.join(tempfile.gettempdir(), "telegram_video_downloader")
+os.makedirs(DOWNLOAD_PATH, exist_ok=True)
 
 
-# Matn qabul qilish - til tanlash menyusini ko'rsatish
-async def receive_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id
-    text = update.message.text
+class VideoDownloader:
+    def __init__(self):
+        self.yt_dlp_opts = {
+            'format': 'best[height<=1080]',
+            'outtmpl': os.path.join(DOWNLOAD_PATH, '%(title)s.%(ext)s'),
+            'quiet': True,
+            'no_warnings': True,
+            'max_filesize': 2000000000,  # 2GB limit
+        }
 
-    # Foydalanuvchi matnini saqlash
-    user_texts[user_id] = text
-
-    # Til tanlash tugmalarini yaratish (4 ustun, bayroqlar bilan)
-    keyboard = []
-    row = []
-    count = 0
-
-    # Eng ko'p ishlatiladigan tillarni birinchi qatorga joylashtirish
-    popular_langs = ['uz', 'en', 'ru', 'tr']
-    for code in popular_langs:
-        if code in LANGUAGES_WITH_FLAGS:
-            button = InlineKeyboardButton(
-                LANGUAGES_WITH_FLAGS[code],
-                callback_data=f'translate_{code}'
-            )
-            row.append(button)
-            count += 1
-    keyboard.append(row)
-
-    # Qolgan tillarni 4 ustunda joylashtirish
-    row = []
-    for code, name in LANGUAGES_WITH_FLAGS.items():
-        if code not in popular_langs:  # Popular tillarni o'tkazib yuborish
-            button = InlineKeyboardButton(name, callback_data=f'translate_{code}')
-            row.append(button)
-            count += 1
-
-            if count % 4 == 0:  # 4 tadan keyin yangi qator
-                keyboard.append(row)
-                row = []
-
-    # Qolgan tugmalarni qo'shish
-    if row:
-        keyboard.append(row)
-
-    # Qo'shimcha tugmalar
-    keyboard.append([
-        InlineKeyboardButton("🔍 Avtomatik aniqlash", callback_data='translate_auto'),
-        InlineKeyboardButton("❌ Bekor qilish", callback_data='cancel')
-    ])
-
-    reply_markup = InlineKeyboardMarkup(keyboard)
-
-    # Matn qisqartmasi (agar uzun bo'lsa)
-    preview_text = text[:50] + "..." if len(text) > 50 else text
-
-    await update.message.reply_text(
-        f"📝 **Sizning matningiz:**\n\"{preview_text}\"\n\n"
-        f"🌍 **Qaysi tilga tarjima qilay?**\n\n"
-        f"Quyidagi tillardan birini tanlang:",
-        reply_markup=reply_markup,
-        parse_mode='Markdown'
-    )
-
-
-# Tarjima qilish funksiyasi
-async def translate_and_send(update: Update, context: ContextTypes.DEFAULT_TYPE, user_id, text, target_lang):
-    try:
-        if target_lang == 'auto':
-            # Avtomatik aniqlash - ingliz tiliga tarjima
-            translated = GoogleTranslator(source='auto', target='en').translate(text)
-            target_name = "Ingliz tili (avtomatik)"
-        else:
-            translated = GoogleTranslator(source='auto', target=target_lang).translate(text)
-            target_name = LANGUAGES_WITH_FLAGS.get(target_lang, target_lang)
-
-        # Asl matn qisqartmasi
-        original_preview = text[:200] + "..." if len(text) > 200 else text
-        translated_preview = translated[:200] + "..." if len(translated) > 200 else translated
-
-        response = (
-            f"✅ **Tarjima tugallandi!**\n\n"
-            f"📝 **Asl matn:**\n{original_preview}\n\n"
-            f"🔄 **Tarjima ({target_name}):**\n{translated_preview}\n\n"
-            f"📊 **Matn uzunligi:** {len(text)} ta belgi\n"
-            f"⚡️ **Holat:** Muvaffaqiyatli"
+        self.instaloader = instaloader.Instaloader(
+            download_videos=True,
+            download_video_thumbnails=False,
+            download_geotags=False,
+            download_comments=False,
+            save_metadata=False
         )
 
-        # Javobni tahrirlash yoki yangi xabar yuborish
-        if update.callback_query:
-            await update.callback_query.edit_message_text(response, parse_mode='Markdown')
-        else:
-            await update.message.reply_text(response, parse_mode='Markdown')
+    def cleanup_temp_files(self, file_paths: list):
+        for file_path in file_paths:
+            try:
+                if os.path.isfile(file_path):
+                    os.remove(file_path)
+                elif os.path.isdir(file_path):
+                    shutil.rmtree(file_path)
+            except Exception as e:
+                logger.error(f"Faylni o'chirishda xatolik: {e}")
 
-        # Yana tarjima qilish uchun tugmalar
-        keyboard = [
-            [InlineKeyboardButton("🔄 Yangi tarjima", callback_data='new_translation')],
-            [InlineKeyboardButton("❌ Yopish", callback_data='close')]
-        ]
-        reply_markup = InlineKeyboardMarkup(keyboard)
+    async def download_youtube(self, url: str) -> tuple[Optional[str], list]:
+        temp_files = []
+        try:
+            with yt_dlp.YoutubeDL(self.yt_dlp_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                filename = ydl.prepare_filename(info)
 
-        await context.bot.send_message(
-            chat_id=user_id,
-            text="Yana tarjima qilishni xohlaysizmi?",
-            reply_markup=reply_markup
-        )
+                if os.path.exists(filename):
+                    temp_files.append(filename)
+                    return filename, temp_files
+                else:
+                    for ext in ['.mp4', '.webm', '.mkv']:
+                        potential_file = filename.replace('.webm', ext)
+                        if os.path.exists(potential_file):
+                            temp_files.append(potential_file)
+                            return potential_file, temp_files
+            return None, temp_files
+        except Exception as e:
+            logger.error(f"YouTube yuklab olishda xatolik: {e}")
+            self.cleanup_temp_files(temp_files)
+            return None, []
 
-    except Exception as e:
-        error_text = f"❌ Xatolik yuz berdi: {str(e)}\n\nIltimos, qayta urinib ko'ring."
-        if update.callback_query:
-            await update.callback_query.edit_message_text(error_text)
-        else:
-            await update.message.reply_text(error_text)
+    async def download_tiktok(self, url: str) -> tuple[Optional[str], list]:
+        temp_files = []
+        try:
+            opts = self.yt_dlp_opts.copy()
+            opts['format'] = 'best'
 
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                filename = ydl.prepare_filename(info)
 
-# Inline tugmalar bosilganda
-async def button_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
+                if os.path.exists(filename):
+                    temp_files.append(filename)
+                    return filename, temp_files
 
-    user_id = update.effective_user.id
-    data = query.data
+                for ext in ['.mp4', '.webm', '.mkv']:
+                    potential_file = filename.replace('.webm', ext)
+                    if os.path.exists(potential_file):
+                        temp_files.append(potential_file)
+                        return potential_file, temp_files
 
-    if data == 'close':
-        await query.delete_message()
-        await query.message.reply_text("✅ Bot yopildi. Yana /start bosing!")
+            return None, temp_files
+        except Exception as e:
+            logger.error(f"TikTok yuklab olishda xatolik: {e}")
+            self.cleanup_temp_files(temp_files)
+            return None, []
 
-    elif data == 'cancel':
-        await query.edit_message_text("❌ Tarjima bekor qilindi. Yangi matn yuboring!")
-        if user_id in user_texts:
-            del user_texts[user_id]
+    async def download_instagram(self, url: str) -> tuple[Optional[str], list]:
+        temp_files = []
+        try:
+            if '/reel/' in url or '/p/' in url:
+                shortcode = url.split('/')[-2]
 
-    elif data == 'new_translation':
-        await query.delete_message()
-        await query.message.reply_text(
-            "📝 Yangi matn yuboring!\n"
-            "Men uni istalgan tilga tarjima qilib beraman."
-        )
+                temp_dir = tempfile.mkdtemp()
+                temp_files.append(temp_dir)
 
-    elif data.startswith('translate_'):
-        target_lang = data.replace('translate_', '')
+                post = instaloader.Post.from_shortcode(self.instaloader.context, shortcode)
 
-        if user_id in user_texts:
-            text = user_texts[user_id]
-            await translate_and_send(update, context, user_id, text, target_lang)
-            # Tarjimadan keyin matnni o'chirish
-            del user_texts[user_id]
-        else:
-            await query.edit_message_text(
-                "❌ Matn topilmadi. Iltimos, qaytadan matn yuboring!"
-            )
+                if post.is_video:
+                    self.instaloader.download_post(post, target=temp_dir)
 
-
-# /help komandasi
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    help_text = (
-        "📚 **Yordam**\n\n"
-        "🔹 **Asosiy funksiya:**\n"
-        "• Istalgan matn yuboring\n"
-        "• 50+ til bayroqlar bilan\n"
-        "• Bir zumda tarjima\n\n"
-        "🔹 **Mavjud tillar:**\n"
-    )
-
-    # Tillarni bayroqlar bilan ko'rsatish
-    lang_list = []
-    for code, name in list(LANGUAGES_WITH_FLAGS.items())[:20]:  # 20 ta til
-        lang_list.append(f"• {name}")
-
-    help_text += "\n".join(lang_list) + "\n\n"
-    help_text += "🎯 **Hoziroq matn yuborib ko'ring!**"
-
-    await update.message.reply_text(help_text, parse_mode='Markdown')
+                    for file in os.listdir(temp_dir):
+                        if file.endswith('.mp4'):
+                            video_path = os.path.join(temp_dir, file)
+                            return video_path, temp_files
+            return None, temp_files
+        except Exception as e:
+            logger.error(f"Instagram yuklab olishda xatolik: {e}")
+            self.cleanup_temp_files(temp_files)
+            return None, []
 
 
-# Xatoliklarni qayta ishlash
-async def error_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    print(f"Xatolik yuz berdi: {context.error}")
-    if update and update.effective_message:
-        await update.effective_message.reply_text(
-            "❌ Texnik xatolik yuz berdi. Iltimos, qayta urinib ko'ring."
-        )
+async def main():
+    client = TelegramClient(SESSION_NAME, API_ID, API_HASH)
 
+    @client.on(events.NewMessage(pattern='/start'))
+    async def start_handler(event):
+        welcome_text = """
+👋 Salom! Men video yuklab beruvchi botman.
 
-# Asosiy funksiya
-def main():
-    # Botni yaratish
-    application = Application.builder().token(TOKEN).build()
+Menga quyidagi platformalardan video linklarini yuboring:
+• YouTube
+• TikTok
+• Instagram (Reels)
 
-    # Handlerlarni qo'shish
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("help", help_command))
-    application.add_handler(CommandHandler("yordam", help_command))
+Video linkini yuboring, men uni yuklab beraman!
+        """
+        await event.reply(welcome_text)
 
-    # Inline tugmalar uchun handler
-    application.add_handler(CallbackQueryHandler(button_handler))
+    @client.on(events.NewMessage(pattern='/help'))
+    async def help_handler(event):
+        help_text = """
+🔍 Qanday ishlatish:
 
-    # Matnli xabarlar uchun handler (COMMAND emas)
-    application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, receive_text))
+1. Menga video linkini yuboring
+2. Men videoni yuklab olaman
+3. Sizga eng yaxshi sifatda yuboraman
 
-    # Xatolik handleri
-    application.add_error_handler(error_handler)
+⚠️ Eslatma: Katta videolar biroz vaqt olishi mumkin.
+        """
+        await event.reply(help_text)
 
-    # Botni ishga tushirish
-    print("🌐 Tarjimon bot ishga tushdi...")
-    print("📊 50+ til, bayroqlar bilan!")
-    application.run_polling(allowed_updates=Update.ALL_TYPES)
+    @client.on(events.NewMessage)
+    async def message_handler(event):
+        if event.message.text and event.message.text.startswith('/'):
+            return
+
+        url = event.message.text.strip()
+        progress_msg = await event.reply("⏳ Video yuklanmoqda, biroz kuting...")
+
+        downloader = VideoDownloader()
+        video_path = None
+        temp_files = []
+
+        try:
+            if 'youtube.com' in url or 'youtu.be' in url:
+                video_path, temp_files = await downloader.download_youtube(url)
+            elif 'tiktok.com' in url:
+                video_path, temp_files = await downloader.download_tiktok(url)
+            elif 'instagram.com' in url:
+                video_path, temp_files = await downloader.download_instagram(url)
+            else:
+                await progress_msg.edit(
+                    "❌ Noto'g'ri link formati. Faqat YouTube, TikTok va Instagram linklarini qabul qilaman.")
+                return
+
+            if video_path and os.path.exists(video_path):
+                await client.send_file(
+                    event.chat_id,
+                    video_path,
+                    caption="✅ Video tayyor!",
+                    supports_streaming=True
+                )
+                await progress_msg.delete()
+            else:
+                await progress_msg.edit("❌ Videoni yuklab bo'lmadi. Iltimos, linkni tekshirib qayta yuboring.")
+
+        except Exception as e:
+            logger.error(f"Xatolik yuz berdi: {e}")
+            await progress_msg.edit("❌ Xatolik yuz berdi. Iltimos, qaytadan urinib ko'ring.")
+
+        finally:
+            if temp_files:
+                downloader.cleanup_temp_files(temp_files)
+
+    await client.start()
+    print("UserBot ishga tushdi...")
+
+    me = await client.get_me()
+    print(f"Bot nomi: {me.first_name}")
+    print(f"Username: @{me.username}")
+    print(f"Vaqtinchalik papka: {DOWNLOAD_PATH}")
+
+    await client.run_until_disconnected()
 
 
 if __name__ == '__main__':
-    main()
+    asyncio.run(main())
